@@ -1,4 +1,5 @@
 import { PitchDetector } from 'pitchy';
+import { createIcons, AudioLines, ArrowUpRight, ArrowRight, Play, RotateCcw, Info, ShieldCheck, TriangleAlert, ArrowDown, Square, Circle } from 'lucide';
 import './style.css';
 
 type Point = { t: number; hz: number; clarity: number };
@@ -38,18 +39,18 @@ function render() {
   const canRecord = !!navigator.mediaDevices?.getUserMedia && !!window.AudioContext;
   app.innerHTML = `
     <main class="shell">
-      <header class="top"><span class="brand-mark" aria-hidden="true">◒</span><span>TON / THAI</span><span class="step-count">01 <i>/ 01</i></span></header>
+      <header class="top"><span class="brand-mark" aria-hidden="true"><i data-lucide="audio-lines"></i></span><span>TON / THAI</span><span class="step-count">01 <i>/ 01</i></span></header>
       <section class="lesson" aria-labelledby="word">
         <div class="eyebrow"><span class="dot"></span> ASCULTĂ ȘI SIMTE MIȘCAREA</div>
         <h1 id="word" lang="th">หนึ่ง</h1>
         <p class="transcription">nʉ̀ng <span>·</span> unu</p>
         <div class="listen-card">
-          <div class="sound-icon" aria-hidden="true">${phase === 'listen' ? '♫' : '↗'}</div>
+          <div class="sound-icon" aria-hidden="true"><i data-lucide="${phase === 'listen' ? 'audio-lines' : 'arrow-up-right'}"></i></div>
           <div class="listen-copy"><strong>${nativeThai ? 'Model thailandez' : 'Demo tehnic'}</strong><span>${nativeThai ? 'Ascultă pronunția, apoi urmărește conturul vocii.' : 'Acest dispozitiv nu are o voce thailandeză disponibilă.'}</span></div>
-          <button class="play-button" id="play" aria-label="Ascultă modelul" ${startingRecording || recordingActive || stoppingRecording ? 'disabled' : ''}>▶</button>
+          <button class="play-button" id="play" aria-label="Ascultă modelul" ${startingRecording || recordingActive || stoppingRecording ? 'disabled' : ''}><i data-lucide="play"></i></button>
         </div>
         <div class="graph-card">
-          <div class="graph-head"><span>ÎNĂLȚIMEA VOCII</span><span class="unit">relativă în timp <b>↗</b></span></div>
+          <div class="graph-head"><span>ÎNĂLȚIMEA VOCII</span><span class="unit">relativă în timp <b data-lucide="arrow-up-right"></b></span></div>
           <div class="chart" aria-label="Graficul înălțimii vocii în timp">
             <div class="chart-y"><span>mai sus</span><span>mai jos</span></div>
             <svg viewBox="0 0 320 96" preserveAspectRatio="none" role="img" aria-label="Conturul mișcării vocii">
@@ -62,13 +63,14 @@ function render() {
           </div>
           <p class="graph-note">${nativeThai ? 'Linia punctată este un contur orientativ · comparăm mișcarea, nu frecvența dintre persoane.' : 'Urmărim înălțimea vocii în timp, nu volumul.'}</p>
         </div>
-        ${!nativeThai ? '<div class="demo-note"><span>i</span><span>Demo tehnic: redarea locală nu are model audio nativ. Nu oferim feedback de pronunție thai.</span></div>' : ''}
-        <div class="feedback" aria-live="polite">${message ? `<span class="feedback-mark">${message.startsWith('Semnal') || message.startsWith('Microfon') ? '!' : '↗'}</span><span>${message}</span>` : ''}</div>
+        ${!nativeThai ? '<div class="demo-note"><span><i data-lucide="info"></i></span><span>Demo tehnic: redarea locală nu are model audio nativ. Nu oferim feedback de pronunție thai.</span></div>' : ''}
+        <div class="feedback" aria-live="polite">${message ? `<span class="feedback-mark"><i data-lucide="${message.startsWith('Semnal') || message.startsWith('Microfon') ? 'triangle-alert' : 'arrow-up-right'}"></i></span><span>${message}</span>` : ''}</div>
         <div class="actions">${actionMarkup(canRecord)}</div>
-        <p class="privacy"><span>⌑</span> Audio-ul rămâne în această pagină și nu este trimis sau salvat. Microfonul se oprește după înregistrare.</p>
+        <p class="privacy"><span><i data-lucide="shield-check"></i></span> Audio-ul rămâne în această pagină și nu este trimis sau salvat. Microfonul se oprește după înregistrare.</p>
       </section>
       <footer><span>O EXPERIMENTARE CU TONURILE</span><span>1 CUVÂNT · FĂRĂ SCOR</span></footer>
     </main>`;
+  createIcons({ icons: { AudioLines, ArrowUpRight, ArrowRight, Play, RotateCcw, Info, ShieldCheck, TriangleAlert, ArrowDown, Square, Circle } });
   document.querySelector('#play')?.addEventListener('click', playModel);
   document.querySelector('#primary')?.addEventListener('click', primaryAction);
   document.querySelector('#retry')?.addEventListener('click', reset);
@@ -79,15 +81,15 @@ function actionMarkup(canRecord: boolean) {
   if (!canRecord) return '<button class="primary" disabled>Înregistrarea nu este disponibilă</button>';
   if (startingRecording) return '<button class="primary" disabled>Se conectează microfonul…</button>';
   if (stoppingRecording) return '<button class="primary" disabled>Se încheie înregistrarea…</button>';
-  if (recordingActive || recorder?.state === 'recording') return '<button class="primary recording" id="primary">Oprește înregistrarea <span>■</span></button>';
+  if (recordingActive || recorder?.state === 'recording') return '<button class="primary recording" id="primary">Oprește înregistrarea <span data-lucide="square"></span></button>';
   if (phase === 'review' && Date.now() < disableReviewUntil) return '<button class="primary" disabled>Înregistrarea s-a oprit</button>';
   if (modelSpeaking) return '<button class="primary" disabled>Ascultă modelul…</button>';
-  if (phase === 'listen') return '<button class="primary" id="primary">Ascultă modelul <span>→</span></button>';
-  if (phase === 'ready') return '<button class="primary" id="primary">Înregistrează <span>●</span></button>';
-  if (phase === 'recording') return '<button class="primary recording" id="primary">Oprește înregistrarea <span>■</span></button>';
-  if (!signalClear) return '<button class="secondary retry-only" id="retry">Încearcă din nou <span>↻</span></button>';
-  if (!nativeThai) return '<div class="review-actions"><button class="secondary" id="retry">Încearcă din nou <span>↻</span></button><button class="primary" id="primary">Ascultă înregistrarea <span>▶</span></button></div>';
-  return '<div class="review-actions"><button class="secondary" id="retry">Încearcă din nou <span>↻</span></button><button class="primary" id="primary">Ascultă ambele versiuni <span>▶</span></button></div><button class="compare" id="compare">Compară <span>↓</span></button>';
+  if (phase === 'listen') return '<button class="primary" id="primary">Ascultă modelul <span data-lucide="arrow-right"></span></button>';
+  if (phase === 'ready') return '<button class="primary" id="primary">Înregistrează <span data-lucide="circle"></span></button>';
+  if (phase === 'recording') return '<button class="primary recording" id="primary">Oprește înregistrarea <span data-lucide="square"></span></button>';
+  if (!signalClear) return '<button class="secondary retry-only" id="retry">Încearcă din nou <span data-lucide="rotate-ccw"></span></button>';
+  if (!nativeThai) return '<div class="review-actions"><button class="secondary" id="retry">Încearcă din nou <span data-lucide="rotate-ccw"></span></button><button class="primary" id="primary">Ascultă înregistrarea <span data-lucide="play"></span></button></div>';
+  return '<div class="review-actions"><button class="secondary" id="retry">Încearcă din nou <span data-lucide="rotate-ccw"></span></button><button class="primary" id="primary">Ascultă ambele versiuni <span data-lucide="play"></span></button></div><button class="compare" id="compare">Compară <span data-lucide="arrow-down"></span></button>';
 }
 
 function pathFor(points: Point[]) {

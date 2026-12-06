@@ -23,6 +23,7 @@ Repository-ul `SkylineStudio12/thai-tone-lab` folosește GitHub Actions pentru a
 - În demo-ul tehnic, butonul de ascultare continuă spre înregistrare, apoi permite redarea propriei înregistrări; nu cere comparație sau feedback thai.
 - Când există o voce thai, graficul păstrează un contur orientativ de mișcare pentru comparație și îl afișează alături de conturul înregistrării. Linia orientativă este un ghid vizual, nu pitch extras din motorul de sinteză vocală.
 - Pentru microfon folosește Web Audio API, MediaRecorder și Pitchy. Graficul urmărește frecvența fundamentală în timp (înălțimea vocii), nu amplitudinea (volumul). Comparația folosește schimbarea relativă a vocii fiecărei persoane, nu compară frecvențele absolute dintre persoane.
+- Pictogramele interfeței provin din pachetul oficial Lucide (`lucide`); nu sunt desenate manual.
 - Feedback-ul nu este scor și nu declară pronunția corectă. Când urmărirea pitch-ului este clară oferă cel mult un indiciu; la liniște, zgomot sau semnal neclar cere o nouă încercare.
 - Blob-ul înregistrării există doar în memoria paginii și este revocat la reînregistrare sau la închiderea paginii. Înregistrarea nu este încărcată și nu este salvată persistent. Microfonul este oprit la oprirea înregistrării. Redarea modelului este dezactivată cât timp microfonul înregistrează sau se oprește.
 - Permisiunea refuzată explică verificarea setărilor browserului. O înregistrare prea scurtă sau liniștită primește îndemnul să încerce din nou.
