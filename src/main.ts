@@ -29,10 +29,61 @@ let signalClear = true;
 let heardBoth = false;
 let compared = false;
 
+// Pronunția model. Pentru înregistrarea unui vorbitor nativ: înlocuiește public/audio/nueng.mp3
+// și schimbă MODEL_SOURCE în 'native'.
+const MODEL_SOURCE: 'ai' | 'native' = 'ai';
+const modelAudio = new Audio(`${import.meta.env.BASE_URL}audio/nueng.mp3`);
+modelAudio.preload = 'auto';
+let modelFileOk = true;
+modelAudio.addEventListener('error', () => {
+  modelFileOk = false;
+  findThaiVoice();
+  if (!startingRecording && !recordingActive && !stoppingRecording && phase !== 'recording') render();
+});
+
 function findThaiVoice() {
   const voices = window.speechSynthesis?.getVoices?.() ?? [];
   nativeVoice = voices.find(v => /^th(-|_)/i.test(v.lang));
-  nativeThai = !!nativeVoice;
+  nativeThai = modelFileOk || !!nativeVoice;
+}
+
+function modelLabel() {
+  if (!nativeThai) return { title: 'Demo tehnic', text: 'Acest dispozitiv nu are o voce thailandeză disponibilă.' };
+  if (modelFileOk && MODEL_SOURCE === 'native') return { title: 'Model thailandez', text: 'Ascultă pronunția, apoi urmărește conturul vocii.' };
+  if (modelFileOk) return { title: 'Pronunție generată cu AI', text: 'Model temporar, până la înregistrarea unui vorbitor nativ.' };
+  return { title: 'Voce thai a dispozitivului', text: 'Voce sintetică a browserului; ascultă și urmărește conturul vocii.' };
+}
+
+function stopModel() {
+  modelPlaybackId++;
+  modelAudio.pause();
+  window.speechSynthesis?.cancel();
+  modelSpeaking = false;
+}
+
+// Redă modelul și apelează onDone la final (sau la eroare). Întoarce false dacă nu există model.
+function speakModel(onDone: () => void) {
+  const playbackId = ++modelPlaybackId;
+  const done = () => { if (playbackId === modelPlaybackId) onDone(); };
+  const viaSpeech = () => {
+    if (!nativeVoice) { done(); return; }
+    const utterance = new SpeechSynthesisUtterance('หนึ่ง');
+    utterance.lang = nativeVoice.lang;
+    utterance.voice = nativeVoice;
+    utterance.rate = 0.78;
+    utterance.onend = utterance.onerror = done;
+    window.speechSynthesis.speak(utterance);
+  };
+  window.speechSynthesis?.cancel();
+  if (modelFileOk) {
+    modelAudio.pause();
+    modelAudio.currentTime = 0;
+    modelAudio.onended = done;
+    modelAudio.play().catch(() => { if (playbackId === modelPlaybackId) viaSpeech(); });
+    return true;
+  }
+  if (nativeVoice) { viaSpeech(); return true; }
+  return false;
 }
 
 function render() {
@@ -46,7 +97,7 @@ function render() {
         <p class="transcription">nʉ̀ng <span>·</span> unu</p>
         <div class="listen-card">
           <div class="sound-icon" aria-hidden="true"><i data-lucide="${phase === 'listen' ? 'audio-lines' : 'arrow-up-right'}"></i></div>
-          <div class="listen-copy"><strong>${nativeThai ? 'Model thailandez' : 'Demo tehnic'}</strong><span>${nativeThai ? 'Ascultă pronunția, apoi urmărește conturul vocii.' : 'Acest dispozitiv nu are o voce thailandeză disponibilă.'}</span></div>
+          <div class="listen-copy"><strong>${modelLabel().title}</strong><span>${modelLabel().text}</span></div>
           <button class="play-button" id="play" aria-label="Ascultă modelul" ${startingRecording || recordingActive || stoppingRecording ? 'disabled' : ''}><i data-lucide="play"></i></button>
         </div>
         <div class="graph-card">
@@ -115,27 +166,21 @@ function reliablePoints(points: Point[]) {
 
 function playModel() {
   if (startingRecording || stoppingRecording || recordingActive || recorder?.state === 'recording' || phase === 'recording') return;
-  if (!nativeThai || !nativeVoice) {
+  if (!nativeThai) {
     message = 'Demo tehnic: fără model audio nativ, exercițiul nu oferă feedback de thai.';
     phase = 'ready';
     render(); return;
   }
-  window.speechSynthesis.cancel();
-  const playbackId = ++modelPlaybackId;
-  const utterance = new SpeechSynthesisUtterance('หนึ่ง');
-  utterance.lang = nativeVoice.lang;
-  utterance.voice = nativeVoice;
-  utterance.rate = 0.78;
   modelSpeaking = true;
   phase = 'listen';
-  utterance.onend = utterance.onerror = () => {
-    if (!modelSpeaking || playbackId !== modelPlaybackId) return;
+  message = 'Ascultă conturul vocii modelului, apoi înregistrează-te.';
+  const started = speakModel(() => {
+    if (!modelSpeaking) return;
     modelSpeaking = false;
     phase = 'ready';
     render();
-  };
-  message = 'Ascultă conturul vocii modelului, apoi înregistrează-te.';
-  window.speechSynthesis.speak(utterance);
+  });
+  if (!started) { modelSpeaking = false; phase = 'ready'; }
   render();
 }
 
@@ -147,9 +192,11 @@ async function primaryAction() {
   if (phase === 'recording') { stopRecording(); return; }
   if (phase === 'review') {
     if (recordingURL) new Audio(recordingURL).play().catch(() => {});
-    if (nativeThai && nativeVoice) {
+    if (nativeThai) {
+      stopModel();
+      const playbackId = modelPlaybackId;
       window.setTimeout(() => {
-        const utterance = new SpeechSynthesisUtterance('หนึ่ง'); utterance.voice = nativeVoice!; utterance.lang = nativeVoice!.lang; utterance.rate = 0.78; window.speechSynthesis.speak(utterance);
+        if (playbackId === modelPlaybackId && phase === 'review') speakModel(() => {});
       }, recordingDuration + 250);
     }
     heardBoth = nativeThai;
@@ -160,6 +207,7 @@ async function primaryAction() {
 
 async function startRecording() {
   if (startingRecording || phase !== 'ready') return;
+  stopModel();
   startingRecording = true;
   signalClear = true;
   message = '';
@@ -275,13 +323,13 @@ function compareVoices() {
 }
 
 function reset() {
-  modelPlaybackId++; window.speechSynthesis?.cancel(); modelSpeaking = false;
+  stopModel();
   if (recordingURL) URL.revokeObjectURL(recordingURL);
   recordingURL = undefined; userPoints = []; recordingDuration = 0; message = ''; phase = 'listen'; startingRecording = false; stoppingRecording = false; recordingActive = false; disableReviewUntil = 0; signalClear = true; heardBoth = false; compared = false; render();
 }
 
 window.addEventListener('pagehide', () => {
-  window.speechSynthesis?.cancel();
+  stopModel();
   stream?.getTracks().forEach(track => track.stop());
   if (recordingURL) URL.revokeObjectURL(recordingURL);
 });
