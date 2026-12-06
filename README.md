@@ -13,6 +13,10 @@ npm run dev
 
 Deschide URL-ul local afișat de Vite. Accesul la microfon funcționează pe `localhost` sau HTTPS. Pentru o versiune compilată: `npm run build`, apoi `npm run preview`.
 
+## Publicare pe GitHub Pages
+
+Repository-ul `SkylineStudio12/thai-tone-lab` folosește GitHub Actions pentru a construi și publica automat la fiecare push pe `main`. După primul deploy, pagina este la `https://skylinestudio12.github.io/thai-tone-lab/`. Pe telefon, microfonul este disponibil prin HTTPS după acordarea permisiunii.
+
 ## Comportament și limite
 
 - Încearcă să găsească o voce `th-*` din Web Speech API-ul browserului. Dacă nu este disponibilă, pagina afișează „Demo tehnic”; redarea/analiza locală nu este prezentată drept model thai și nu oferă feedback despre pronunția thai.
