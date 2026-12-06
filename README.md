@@ -19,7 +19,8 @@ Repository-ul `SkylineStudio12/thai-tone-lab` folosește GitHub Actions pentru a
 
 ## Comportament și limite
 
-- Încearcă să găsească o voce `th-*` din Web Speech API-ul browserului. Dacă nu este disponibilă, pagina afișează „Demo tehnic”; redarea/analiza locală nu este prezentată drept model thai și nu oferă feedback despre pronunția thai.
+- Modelul audio este `public/audio/nueng.mp3`: pronunție generată cu AI (Microsoft Edge TTS, vocea neuronală `th-TH-PremwadeeNeural`, viteză -15%), etichetată în pagină „Pronunție generată cu AI”. Este temporară: pentru înregistrarea unui vorbitor nativ, înlocuiește fișierul (același nume) și setează `MODEL_SOURCE = 'native'` în `src/main.ts`.
+- Dacă fișierul nu se încarcă, folosește o voce `th-*` din Web Speech API-ul browserului. Dacă nici aceasta nu există, pagina afișează „Demo tehnic” și nu oferă feedback despre pronunția thai.
 - În demo-ul tehnic, butonul de ascultare continuă spre înregistrare, apoi permite redarea propriei înregistrări; nu cere comparație sau feedback thai.
 - Când există o voce thai, graficul păstrează un contur orientativ de mișcare pentru comparație și îl afișează alături de conturul înregistrării. Linia orientativă este un ghid vizual, nu pitch extras din motorul de sinteză vocală.
 - Pentru microfon folosește Web Audio API, MediaRecorder și Pitchy. Graficul urmărește frecvența fundamentală în timp (înălțimea vocii), nu amplitudinea (volumul). Comparația folosește schimbarea relativă a vocii fiecărei persoane, nu compară frecvențele absolute dintre persoane.
