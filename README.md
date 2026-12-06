@@ -20,15 +20,19 @@ Repository-ul `SkylineStudio12/thai-tone-lab` folosește GitHub Actions pentru a
 ## Comportament și limite
 
 - Încearcă să găsească o voce `th-*` din Web Speech API-ul browserului. Dacă nu este disponibilă, pagina afișează „Demo tehnic”; redarea/analiza locală nu este prezentată drept model thai și nu oferă feedback despre pronunția thai.
+- În demo-ul tehnic, butonul de ascultare continuă spre înregistrare, apoi permite redarea propriei înregistrări; nu cere comparație sau feedback thai.
+- Când există o voce thai, graficul păstrează un contur orientativ de mișcare pentru comparație și îl afișează alături de conturul înregistrării. Linia orientativă este un ghid vizual, nu pitch extras din motorul de sinteză vocală.
 - Pentru microfon folosește Web Audio API, MediaRecorder și Pitchy. Graficul urmărește frecvența fundamentală în timp (înălțimea vocii), nu amplitudinea (volumul). Comparația folosește schimbarea relativă a vocii fiecărei persoane, nu compară frecvențele absolute dintre persoane.
 - Feedback-ul nu este scor și nu declară pronunția corectă. Când urmărirea pitch-ului este clară oferă cel mult un indiciu; la liniște, zgomot sau semnal neclar cere o nouă încercare.
 - Blob-ul înregistrării există doar în memoria paginii și este revocat la reînregistrare sau la închiderea paginii. Înregistrarea nu este încărcată și nu este salvată persistent. Microfonul este oprit la oprirea înregistrării.
 - Permisiunea refuzată explică verificarea setărilor browserului. O înregistrare prea scurtă sau liniștită primește îndemnul să încerce din nou.
+- Semnalul neclar este detectat imediat la oprire și oferă direct reînregistrarea; cât timp permisiunea microfonului este în curs, butonul este blocat pentru a preveni porniri duplicate.
 
 ## Verificare efectuată
 
 - `npm install`
 - `npm run build` (TypeScript și build Vite)
-- Revizuire statică a fluxului de permisiune, opririi microfonului și eliberării Blob-ului.
+- `git diff --check`
+- Chrome headless la 375×667 cu intrare audio sintetică: lipsa vocii thai oferă în continuare acces la înregistrare și redarea propriei înregistrări; semnalul slab/liniștea afișează direct reîncercarea; graficul păstrează conturul orientativ și conturul vocii.
 
 Nu a fost făcută o probă reală cu microfon sau cu voce thai: disponibilitatea vocii depinde de browser și sistemul de operare.
