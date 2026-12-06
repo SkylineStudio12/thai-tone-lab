@@ -1,0 +1,30 @@
+# Thai Tone Lab
+
+Prototip mobil, într-un singur ecran, pentru cuvântul **หนึ่ง** („unu”). Nu are backend. Interfața urmează fluxul: ascultă modelul → înregistrează → ascultă ambele versiuni → compară → încearcă din nou.
+
+## Pornire
+
+Necesită Node.js 20 sau mai nou.
+
+```sh
+npm install
+npm run dev
+```
+
+Deschide URL-ul local afișat de Vite. Accesul la microfon funcționează pe `localhost` sau HTTPS. Pentru o versiune compilată: `npm run build`, apoi `npm run preview`.
+
+## Comportament și limite
+
+- Încearcă să găsească o voce `th-*` din Web Speech API-ul browserului. Dacă nu este disponibilă, pagina afișează „Demo tehnic”; redarea/analiza locală nu este prezentată drept model thai și nu oferă feedback despre pronunția thai.
+- Pentru microfon folosește Web Audio API, MediaRecorder și Pitchy. Graficul urmărește frecvența fundamentală în timp (înălțimea vocii), nu amplitudinea (volumul). Comparația folosește schimbarea relativă a vocii fiecărei persoane, nu compară frecvențele absolute dintre persoane.
+- Feedback-ul nu este scor și nu declară pronunția corectă. Când urmărirea pitch-ului este clară oferă cel mult un indiciu; la liniște, zgomot sau semnal neclar cere o nouă încercare.
+- Blob-ul înregistrării există doar în memoria paginii și este revocat la reînregistrare sau la închiderea paginii. Înregistrarea nu este încărcată și nu este salvată persistent. Microfonul este oprit la oprirea înregistrării.
+- Permisiunea refuzată explică verificarea setărilor browserului. O înregistrare prea scurtă sau liniștită primește îndemnul să încerce din nou.
+
+## Verificare efectuată
+
+- `npm install`
+- `npm run build` (TypeScript și build Vite)
+- Revizuire statică a fluxului de permisiune, opririi microfonului și eliberării Blob-ului.
+
+Nu a fost făcută o probă reală cu microfon sau cu voce thai: disponibilitatea vocii depinde de browser și sistemul de operare.
