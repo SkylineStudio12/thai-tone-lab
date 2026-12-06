@@ -128,11 +128,14 @@ function playBoth() {
   }
   playingBoth = true;
   heardBoth = false;
+  compared = false;
   message = 'Ascultă întâi înregistrarea ta, apoi modelul.';
   let chainId = modelPlaybackId;
   const finish = (ok: boolean) => {
     if (chainId !== modelPlaybackId || !playingBoth) return;
     window.clearTimeout(guard);
+    // Eșecul (eroare sau expirare) este terminal: oprește tot sunetul și ignoră evenimentele întârziate.
+    if (!ok) stopModel();
     playingBoth = false;
     heardBoth = ok;
     message = ok
@@ -414,6 +417,7 @@ function finalizeRecording() {
 }
 
 function compareVoices() {
+  if (playingBoth) return;
   if (!heardBoth) {
     message = 'Ascultă mai întâi ambele versiuni, apoi compară mișcarea vocii.';
     render(); return;
