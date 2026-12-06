@@ -24,15 +24,15 @@ Repository-ul `SkylineStudio12/thai-tone-lab` folosește GitHub Actions pentru a
 - Când există o voce thai, graficul păstrează un contur orientativ de mișcare pentru comparație și îl afișează alături de conturul înregistrării. Linia orientativă este un ghid vizual, nu pitch extras din motorul de sinteză vocală.
 - Pentru microfon folosește Web Audio API, MediaRecorder și Pitchy. Graficul urmărește frecvența fundamentală în timp (înălțimea vocii), nu amplitudinea (volumul). Comparația folosește schimbarea relativă a vocii fiecărei persoane, nu compară frecvențele absolute dintre persoane.
 - Feedback-ul nu este scor și nu declară pronunția corectă. Când urmărirea pitch-ului este clară oferă cel mult un indiciu; la liniște, zgomot sau semnal neclar cere o nouă încercare.
-- Blob-ul înregistrării există doar în memoria paginii și este revocat la reînregistrare sau la închiderea paginii. Înregistrarea nu este încărcată și nu este salvată persistent. Microfonul este oprit la oprirea înregistrării.
+- Blob-ul înregistrării există doar în memoria paginii și este revocat la reînregistrare sau la închiderea paginii. Înregistrarea nu este încărcată și nu este salvată persistent. Microfonul este oprit la oprirea înregistrării. Redarea modelului este dezactivată cât timp microfonul înregistrează sau se oprește.
 - Permisiunea refuzată explică verificarea setărilor browserului. O înregistrare prea scurtă sau liniștită primește îndemnul să încerce din nou.
-- Semnalul neclar este detectat imediat la oprire și oferă direct reînregistrarea; cât timp permisiunea microfonului este în curs, butonul este blocat pentru a preveni porniri duplicate.
+- Semnalul neclar este detectat imediat la oprire și oferă direct reînregistrarea; cât timp permisiunea microfonului este în curs, butonul este blocat pentru a preveni porniri duplicate. O scurtă stare de închidere împiedică o atingere dublă să pornească redarea accidental.
 
 ## Verificare efectuată
 
 - `npm install`
 - `npm run build` (TypeScript și build Vite)
 - `git diff --check`
-- Chrome headless la 375×667 cu intrare audio sintetică: lipsa vocii thai oferă în continuare acces la înregistrare și redarea propriei înregistrări; semnalul slab/liniștea afișează direct reîncercarea; graficul păstrează conturul orientativ și conturul vocii.
+- Chrome headless la 375×667 cu flux audio Web Audio sintetic: fallback fără voce thai, semnal neclar, contururi de coborâre și urcare, redare blocată în timpul înregistrării, oprire automată, track-ul microfonului oprit după stop și atingere dublă la înregistrare/oprire.
 
 Nu a fost făcută o probă reală cu microfon sau cu voce thai: disponibilitatea vocii depinde de browser și sistemul de operare.

@@ -21,6 +21,9 @@ let recordingURL: string | undefined;
 let chunks: BlobPart[] = [];
 let recorder: MediaRecorder | undefined;
 let startingRecording = false;
+let stoppingRecording = false;
+let recordingActive = false;
+let disableReviewUntil = 0;
 let signalClear = true;
 let heardBoth = false;
 let compared = false;
@@ -43,7 +46,7 @@ function render() {
         <div class="listen-card">
           <div class="sound-icon" aria-hidden="true">${phase === 'listen' ? '♫' : '↗'}</div>
           <div class="listen-copy"><strong>${nativeThai ? 'Model thailandez' : 'Demo tehnic'}</strong><span>${nativeThai ? 'Ascultă pronunția, apoi urmărește conturul vocii.' : 'Acest dispozitiv nu are o voce thailandeză disponibilă.'}</span></div>
-          <button class="play-button" id="play" aria-label="Ascultă modelul">▶</button>
+          <button class="play-button" id="play" aria-label="Ascultă modelul" ${startingRecording || recordingActive || stoppingRecording ? 'disabled' : ''}>▶</button>
         </div>
         <div class="graph-card">
           <div class="graph-head"><span>ÎNĂLȚIMEA VOCII</span><span class="unit">relativă în timp <b>↗</b></span></div>
@@ -75,6 +78,9 @@ function render() {
 function actionMarkup(canRecord: boolean) {
   if (!canRecord) return '<button class="primary" disabled>Înregistrarea nu este disponibilă</button>';
   if (startingRecording) return '<button class="primary" disabled>Se conectează microfonul…</button>';
+  if (stoppingRecording) return '<button class="primary" disabled>Se încheie înregistrarea…</button>';
+  if (recordingActive || recorder?.state === 'recording') return '<button class="primary recording" id="primary">Oprește înregistrarea <span>■</span></button>';
+  if (phase === 'review' && Date.now() < disableReviewUntil) return '<button class="primary" disabled>Înregistrarea s-a oprit</button>';
   if (modelSpeaking) return '<button class="primary" disabled>Ascultă modelul…</button>';
   if (phase === 'listen') return '<button class="primary" id="primary">Ascultă modelul <span>→</span></button>';
   if (phase === 'ready') return '<button class="primary" id="primary">Înregistrează <span>●</span></button>';
@@ -91,7 +97,7 @@ function pathFor(points: Point[]) {
   const duration = phase === 'recording' ? Math.max(1, performance.now() - recordingStarted) : recordingDuration;
   return valid.map((p, i) => {
     const x = Math.min(320, Math.max(0, p.t / duration * 320));
-    const y = 48 - (Math.log2(p.hz) - baseline) * 96;
+    const y = Math.min(88, Math.max(8, 48 - (Math.log2(p.hz) - baseline) * 96));
     return `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
   }).join(' ');
 }
@@ -106,6 +112,7 @@ function reliablePoints(points: Point[]) {
 }
 
 function playModel() {
+  if (startingRecording || stoppingRecording || recordingActive || recorder?.state === 'recording' || phase === 'recording') return;
   if (!nativeThai || !nativeVoice) {
     message = 'Demo tehnic: fără model audio nativ, exercițiul nu oferă feedback de thai.';
     phase = 'ready';
@@ -131,6 +138,8 @@ function playModel() {
 }
 
 async function primaryAction() {
+  if (recordingActive || recorder?.state === 'recording') { stopRecording(); return; }
+  if (Date.now() < disableReviewUntil) return;
   if (phase === 'listen') { playModel(); return; }
   if (phase === 'ready') { await startRecording(); return; }
   if (phase === 'recording') { stopRecording(); return; }
@@ -173,12 +182,13 @@ async function startRecording() {
       stream?.getTracks().forEach(track => track.stop());
       stream = undefined;
       void audioContext?.close(); audioContext = undefined;
+      stoppingRecording = false;
       finalizeRecording();
     };
     startingRecording = false;
-    phase = 'recording'; recordingStarted = performance.now(); recorder.start(); render();
+    phase = 'recording'; recordingStarted = performance.now(); recorder.start(); recordingActive = true; render();
     const tick = () => {
-      if (phase !== 'recording' || !audioContext) return;
+      if (!recordingActive || !audioContext) return;
       analyser.getFloatTimeDomainData(buffer);
       const [hz, clarity] = detector.findPitch(buffer, audioContext.sampleRate);
       const rms = Math.sqrt(buffer.reduce((sum, n) => sum + n * n, 0) / buffer.length);
@@ -191,6 +201,7 @@ async function startRecording() {
     animation = requestAnimationFrame(tick);
   } catch (error) {
     startingRecording = false;
+    recordingActive = false;
     stream?.getTracks().forEach(track => track.stop()); stream = undefined;
     message = error instanceof DOMException && error.name === 'NotAllowedError'
       ? 'Microfonul nu a fost permis. Activează accesul în setările browserului și încearcă din nou.'
@@ -200,18 +211,24 @@ async function startRecording() {
 }
 
 function stopRecording() {
-  if (phase !== 'recording') return;
+  if (!recordingActive && recorder?.state !== 'recording' && phase !== 'recording') return;
+  recordingActive = false;
   cancelAnimationFrame(animation);
+  stoppingRecording = true;
+  disableReviewUntil = Date.now() + 500;
   recordingDuration = Math.min(5000, performance.now() - recordingStarted);
   signalClear = hasClearSignal();
   if (recorder?.state === 'recording') recorder.stop();
   if (!signalClear) message = 'Semnalul este neclar sau prea scurt. Încearcă din nou, mai aproape de microfon și într-un loc liniștit.';
-  else message = 'Înregistrarea s-a încheiat. Ascultă ambele versiuni, apoi compară mișcarea vocii.';
+  else message = nativeThai
+    ? 'Înregistrarea s-a încheiat. Ascultă ambele versiuni, apoi compară mișcarea vocii.'
+    : 'Înregistrarea s-a încheiat. Poți asculta înregistrarea sau încerca din nou.';
   if (audioContext) void audioContext.close();
   stream?.getTracks().forEach(track => track.stop());
   stream = undefined; audioContext = undefined;
   phase = 'review';
   render();
+  window.setTimeout(() => { if (phase === 'review' && !stoppingRecording) render(); }, 520);
 }
 
 function hasClearSignal() {
@@ -258,7 +275,7 @@ function compareVoices() {
 function reset() {
   modelPlaybackId++; window.speechSynthesis?.cancel(); modelSpeaking = false;
   if (recordingURL) URL.revokeObjectURL(recordingURL);
-  recordingURL = undefined; userPoints = []; recordingDuration = 0; message = ''; phase = 'listen'; signalClear = true; heardBoth = false; compared = false; render();
+  recordingURL = undefined; userPoints = []; recordingDuration = 0; message = ''; phase = 'listen'; startingRecording = false; stoppingRecording = false; recordingActive = false; disableReviewUntil = 0; signalClear = true; heardBoth = false; compared = false; render();
 }
 
 window.addEventListener('pagehide', () => {
@@ -267,5 +284,8 @@ window.addEventListener('pagehide', () => {
   if (recordingURL) URL.revokeObjectURL(recordingURL);
 });
 findThaiVoice();
-window.speechSynthesis?.addEventListener('voiceschanged', () => { findThaiVoice(); render(); });
+window.speechSynthesis?.addEventListener('voiceschanged', () => {
+  findThaiVoice();
+  if (!startingRecording && !recordingActive && !stoppingRecording && phase !== 'recording') render();
+});
 render();
