@@ -54,36 +54,138 @@ function modelLabel() {
   return { title: 'Voce thai a dispozitivului', text: 'Voce sintetică a browserului; ascultă și urmărește conturul vocii.' };
 }
 
+// Conturul de înălțime măsurat din fișierul model (puncte fiabile, t în ms). Gol dacă analiza nu a reușit.
+let modelPoints: Point[] = [];
+
+async function analyzeModel() {
+  try {
+    const response = await fetch(modelAudio.src);
+    if (!response.ok) return;
+    const decoded = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await response.arrayBuffer());
+    const samples = decoded.getChannelData(0);
+    const size = 2048, hop = 512;
+    const detector = PitchDetector.forFloat32Array(size); detector.minVolumeAbsolute = 0.015;
+    const points: Point[] = [];
+    for (let start = 0; start + size <= samples.length; start += hop) {
+      const frame = samples.subarray(start, start + size);
+      const rms = Math.sqrt(frame.reduce((sum, n) => sum + n * n, 0) / size);
+      const [hz, clarity] = detector.findPitch(frame, decoded.sampleRate);
+      points.push({ t: start / decoded.sampleRate * 1000, hz: rms > 0.007 ? hz : 0, clarity: rms > 0.007 ? clarity : 0 });
+    }
+    const valid = reliablePoints(points);
+    if (valid.length < 8) return;
+    modelPoints = valid;
+    if (!startingRecording && !recordingActive && !stoppingRecording && phase !== 'recording') render();
+  } catch {
+    modelPoints = [];
+  }
+}
+
+let userAudio: HTMLAudioElement | undefined;
+let playingBoth = false;
+
 function stopModel() {
   modelPlaybackId++;
   modelAudio.pause();
+  userAudio?.pause();
   window.speechSynthesis?.cancel();
   modelSpeaking = false;
+  playingBoth = false;
 }
 
-// Redă modelul și apelează onDone la final (sau la eroare). Întoarce false dacă nu există model.
-function speakModel(onDone: () => void) {
+// Redă modelul și apelează onDone(true) la final, onDone(false) la eroare. Întoarce false dacă nu există model.
+function speakModel(onDone: (ok: boolean) => void) {
   const playbackId = ++modelPlaybackId;
-  const done = () => { if (playbackId === modelPlaybackId) onDone(); };
+  const done = (ok: boolean) => { if (playbackId === modelPlaybackId) onDone(ok); };
   const viaSpeech = () => {
-    if (!nativeVoice) { done(); return; }
+    if (!nativeVoice) { done(false); return; }
     const utterance = new SpeechSynthesisUtterance('หนึ่ง');
     utterance.lang = nativeVoice.lang;
     utterance.voice = nativeVoice;
     utterance.rate = 0.78;
-    utterance.onend = utterance.onerror = done;
+    utterance.onend = () => done(true);
+    utterance.onerror = () => done(false);
     window.speechSynthesis.speak(utterance);
   };
   window.speechSynthesis?.cancel();
   if (modelFileOk) {
     modelAudio.pause();
     modelAudio.currentTime = 0;
-    modelAudio.onended = done;
+    modelAudio.onended = () => done(true);
     modelAudio.play().catch(() => { if (playbackId === modelPlaybackId) viaSpeech(); });
     return true;
   }
   if (nativeVoice) { viaSpeech(); return true; }
   return false;
+}
+
+// Redă înregistrarea utilizatorului, apoi modelul. Compararea devine posibilă doar după ce ambele s-au terminat.
+function playBoth() {
+  stopModel();
+  if (!recordingURL) {
+    message = 'Înregistrarea nu este disponibilă. Încearcă din nou.';
+    render(); return;
+  }
+  playingBoth = true;
+  heardBoth = false;
+  message = 'Ascultă întâi înregistrarea ta, apoi modelul.';
+  let chainId = modelPlaybackId;
+  const finish = (ok: boolean) => {
+    if (chainId !== modelPlaybackId || !playingBoth) return;
+    window.clearTimeout(guard);
+    playingBoth = false;
+    heardBoth = ok;
+    message = ok
+      ? 'Ai ascultat ambele versiuni. Apasă Compară ca să vezi diferența de mișcare.'
+      : 'Redarea nu s-a încheiat. Ascultă din nou ambele versiuni.';
+    render();
+  };
+  const guard = window.setTimeout(() => finish(false), recordingDuration + 12000);
+  userAudio = new Audio(recordingURL);
+  userAudio.onended = () => {
+    if (chainId !== modelPlaybackId) return;
+    window.setTimeout(() => {
+      if (chainId !== modelPlaybackId || !playingBoth) return;
+      const started = speakModel(ok => finish(ok));
+      chainId = modelPlaybackId;
+      if (!started) finish(false);
+    }, 250);
+  };
+  userAudio.onerror = () => finish(false);
+  userAudio.play().catch(() => finish(false));
+  render();
+}
+
+function voicedSpan(valid: Point[]) {
+  return { t0: valid[0].t, t1: valid[valid.length - 1].t };
+}
+
+function meanLog(points: Point[]) {
+  return points.length ? points.reduce((sum, p) => sum + Math.log2(p.hz), 0) / points.length : null;
+}
+
+// Schimbarea de înălțime (în octave) între prima și ultima treime a porțiunii vocale.
+function movement(valid: Point[]) {
+  if (valid.length < 6) return null;
+  const { t0, t1 } = voicedSpan(valid);
+  const span = t1 - t0;
+  if (span <= 0) return null;
+  const start = meanLog(valid.filter(p => p.t <= t0 + span / 3));
+  const end = meanLog(valid.filter(p => p.t >= t0 + span * 2 / 3));
+  return start === null || end === null ? null : end - start;
+}
+
+// Desenează conturul relativ: porțiunea vocală pe toată lățimea, înălțimea față de începutul silabei.
+function contourPath(valid: Point[]) {
+  if (valid.length < 2) return '';
+  const { t0, t1 } = voicedSpan(valid);
+  const span = Math.max(1, t1 - t0);
+  const baseline = meanLog(valid.filter(p => p.t <= t0 + span / 6)) ?? Math.log2(valid[0].hz);
+  return valid.map((p, i) => {
+    const x = (p.t - t0) / span * 320;
+    const y = Math.min(88, Math.max(8, 30 - (Math.log2(p.hz) - baseline) * 56));
+    return `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+  }).join(' ');
 }
 
 function render() {
@@ -106,7 +208,7 @@ function render() {
             <div class="chart-y"><span>mai sus</span><span>mai jos</span></div>
             <svg viewBox="0 0 320 96" preserveAspectRatio="none" role="img" aria-label="Conturul mișcării vocii">
               <path class="gridline" d="M0 24H320 M0 48H320 M0 72H320" />
-              ${nativeThai ? '<path class="guide-line" d="M0 45 C75 46 170 54 240 57 S290 59 320 61" />' : '<path class="ghost-line" d="M0 55 H320" />'}
+              ${!nativeThai ? '<path class="ghost-line" d="M0 55 H320" />' : `<path class="guide-line" d="${modelFileOk && modelPoints.length ? contourPath(modelPoints) : 'M0 45 C75 46 170 54 240 57 S290 59 320 61'}" />`}
               <path class="voice-line" d="${phase === 'review' ? pathFor(userPoints) : ''}" />
               ${phase === 'recording' ? '<circle class="live-dot" cx="300" cy="16" r="4" />' : ''}
             </svg>
@@ -140,19 +242,12 @@ function actionMarkup(canRecord: boolean) {
   if (phase === 'recording') return '<button class="primary recording" id="primary">Oprește înregistrarea <span data-lucide="square"></span></button>';
   if (!signalClear) return '<button class="secondary retry-only" id="retry">Încearcă din nou <span data-lucide="rotate-ccw"></span></button>';
   if (!nativeThai) return '<div class="review-actions"><button class="secondary" id="retry">Încearcă din nou <span data-lucide="rotate-ccw"></span></button><button class="primary" id="primary">Ascultă înregistrarea <span data-lucide="play"></span></button></div>';
+  if (playingBoth) return '<div class="review-actions"><button class="secondary" id="retry">Încearcă din nou <span data-lucide="rotate-ccw"></span></button><button class="primary" disabled>Se redau versiunile…</button></div><button class="compare" disabled>Compară <span data-lucide="arrow-down"></span></button>';
   return '<div class="review-actions"><button class="secondary" id="retry">Încearcă din nou <span data-lucide="rotate-ccw"></span></button><button class="primary" id="primary">Ascultă ambele versiuni <span data-lucide="play"></span></button></div><button class="compare" id="compare">Compară <span data-lucide="arrow-down"></span></button>';
 }
 
 function pathFor(points: Point[]) {
-  const valid = reliablePoints(points);
-  if (valid.length < 2) return '';
-  const baseline = Math.log2(valid[0].hz);
-  const duration = phase === 'recording' ? Math.max(1, performance.now() - recordingStarted) : recordingDuration;
-  return valid.map((p, i) => {
-    const x = Math.min(320, Math.max(0, p.t / duration * 320));
-    const y = Math.min(88, Math.max(8, 48 - (Math.log2(p.hz) - baseline) * 96));
-    return `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
-  }).join(' ');
+  return contourPath(reliablePoints(points));
 }
 
 function reliablePoints(points: Point[]) {
@@ -169,6 +264,12 @@ function playModel() {
   if (!nativeThai) {
     message = 'Demo tehnic: fără model audio nativ, exercițiul nu oferă feedback de thai.';
     phase = 'ready';
+    render(); return;
+  }
+  if (phase === 'review') {
+    // În ecranul de rezultat, ▶ doar reascultă modelul; nu pierde înregistrarea și nici comparația.
+    stopModel();
+    speakModel(() => {});
     render(); return;
   }
   modelSpeaking = true;
@@ -191,16 +292,11 @@ async function primaryAction() {
   if (phase === 'ready') { await startRecording(); return; }
   if (phase === 'recording') { stopRecording(); return; }
   if (phase === 'review') {
-    if (recordingURL) new Audio(recordingURL).play().catch(() => {});
-    if (nativeThai) {
-      stopModel();
-      const playbackId = modelPlaybackId;
-      window.setTimeout(() => {
-        if (playbackId === modelPlaybackId && phase === 'review') speakModel(() => {});
-      }, recordingDuration + 250);
-    }
-    heardBoth = nativeThai;
-    message = nativeThai ? 'Ascultă conturul celor două voci, apoi compară mișcarea lor.' : 'Demo tehnic: redarea nu are model thai nativ și feedbackul thai este dezactivat.';
+    if (playingBoth) return;
+    if (nativeThai) { playBoth(); return; }
+    stopModel();
+    if (recordingURL) { userAudio = new Audio(recordingURL); userAudio.play().catch(() => {}); }
+    message = 'Demo tehnic: redarea nu are model thai nativ și feedbackul thai este dezactivat.';
     render();
   }
 }
@@ -282,10 +378,12 @@ function stopRecording() {
 }
 
 function hasClearSignal() {
+  // Liniștea înainte și după silabă este normală: măsurăm acoperirea doar în porțiunea vocală.
   const valid = reliablePoints(userPoints);
-  const coverage = userPoints.length ? valid.length / userPoints.length : 0;
-  const silent = userPoints.filter(p => p.hz === 0).length / Math.max(1, userPoints.length);
-  return recordingDuration >= 900 && valid.length >= 12 && coverage >= 0.32 && silent <= 0.62;
+  if (recordingDuration < 900 || valid.length < 12) return false;
+  const { t0, t1 } = voicedSpan(valid);
+  const inSpan = userPoints.filter(p => p.t >= t0 && p.t <= t1).length;
+  return t1 - t0 >= 250 && valid.length / Math.max(1, inSpan) >= 0.5;
 }
 
 function finalizeRecording() {
@@ -294,20 +392,22 @@ function finalizeRecording() {
   if (!signalClear || !compared) { render(); return; }
   if (!nativeThai) message = 'Demo tehnic: fără voce thai nativă disponibilă, nu oferim feedback de pronunție.';
   else {
-    const bins = 6; const means: (number | null)[] = [];
-    for (let b = 0; b < bins; b++) {
-      const slice = valid.filter(p => p.t >= recordingDuration * b / bins && p.t < recordingDuration * (b + 1) / bins);
-      means.push(slice.length ? slice.reduce((s, p) => s + Math.log2(p.hz), 0) / slice.length : null);
-    }
-    const beginning = means.slice(0, 2).filter((v): v is number => v !== null);
-    const ending = means.slice(-2).filter((v): v is number => v !== null);
-    if (!beginning.length || !ending.length) message = 'Semnalul este neclar. Încearcă din nou, într-un loc liniștit.';
+    // Comparăm schimbarea relativă (în octave) a vocii utilizatorului cu cea măsurată din model.
+    const user = movement(valid);
+    const model = modelFileOk && modelPoints.length ? movement(modelPoints) : null;
+    if (user === null) message = 'Semnalul este neclar. Încearcă din nou, într-un loc liniștit.';
+    else if (model === null) message = 'Ascultă din nou ambele versiuni și urmărește cum se mișcă vocea pe silabă.';
     else {
-      const movement = ending.reduce((a, b) => a + b, 0) / ending.length - beginning.reduce((a, b) => a + b, 0) / beginning.length;
-      if (movement > 0.08) message = 'Încearcă să lași vocea să coboare ușor spre finalul silabei.';
-      else if (movement < -0.28) message = 'Încearcă o coborâre mai blândă spre finalul silabei.';
-      else if (movement < -0.04) message = 'Vocea coboară ușor spre final; ascultă modelul din nou și observă conturul.';
-      else message = 'Încearcă o coborâre ușoară spre finalul silabei.';
+      const tolerance = Math.max(0.15, Math.abs(model) * 0.35);
+      const diff = user - model;
+      const modelFalls = model < -0.05;
+      if (Math.abs(diff) <= tolerance) message = 'Mișcarea vocii tale urmează conturul modelului. Repetă ca să o fixezi.';
+      else if (diff > 0) message = modelFalls
+        ? (user > 0.05 ? 'Vocea ta urcă spre final, iar modelul coboară. Lasă vocea să coboare spre finalul silabei.' : 'Lasă vocea să coboare mai mult spre final, ca modelul.')
+        : 'Vocea ta rămâne mai sus spre final decât modelul. Urmărește conturul și încearcă din nou.';
+      else message = modelFalls
+        ? 'Vocea ta coboară mai abrupt decât modelul. Încearcă o coborâre mai blândă.'
+        : 'Vocea ta coboară spre final mai mult decât modelul. Urmărește conturul și încearcă din nou.';
     }
   }
   if (phase === 'review') render();
@@ -334,6 +434,7 @@ window.addEventListener('pagehide', () => {
   if (recordingURL) URL.revokeObjectURL(recordingURL);
 });
 findThaiVoice();
+void analyzeModel();
 window.speechSynthesis?.addEventListener('voiceschanged', () => {
   findThaiVoice();
   if (!startingRecording && !recordingActive && !stoppingRecording && phase !== 'recording') render();
